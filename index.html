@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>风车心愿</title>
+  <style>
+    :root{
+      --bg:#0b0f19;             /* 深色背景 */
+      --card:#12182a;           /* 稍亮的面板 */
+      --text:#e8ecff;           /* 柔和的白色 */
+      --muted:#95a0c6;
+      --blue:#b8d4ff;           /* 马卡龙蓝 */
+      --pink:#f8c2df;           /* 马卡龙粉 */
+      --accent:#c2ffe6;         /* 薄荷点缀 */
+    }
+
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      background:radial-gradient(1200px 800px at 70% 10%, #121a2e 0%, var(--bg) 55%);
+      color:var(--text);
+      font:16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji","Segoe UI Emoji";
+      display:grid;
+      place-items:center;
+    }
+
+    .wrap{width:min(980px,92vw); margin:32px auto;}
+    .card{
+      background:linear-gradient(180deg, rgba(255,255,255,.03), rgba(255,255,255,.01));
+      border:1px solid rgba(255,255,255,.08);
+      border-radius:20px;
+      box-shadow:0 10px 40px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06);
+      padding:28px;
+      position:relative;
+      overflow:hidden;
+    }
+
+    h1{
+      font-size: clamp(22px, 4vw, 36px);
+      margin:0 0 10px 0;
+      letter-spacing:.3px;
+    }
+    p.sub{color:var(--muted); margin:0 0 22px 0}
+
+    .stage{ display:grid; grid-template-columns: 1.2fr .8fr; gap:28px; align-items:center; }
+    @media (max-width:900px){ .stage{ grid-template-columns:1fr; } }
+
+    /* 风车区域 */
+    .scene{
+      position:relative;
+      aspect-ratio: 16 / 10;
+      background: radial-gradient(40% 50% at 50% 80%, rgba(255,255,255,.06), transparent 60%);
+      border-radius:16px;
+      border:1px solid rgba(255,255,255,.06);
+    }
+
+    svg{ width:100%; height:100%; display:block; }
+
+    /* 风车桨动画 */
+    .rotor{ transform-origin: 50% 36.5%; } /* 与轮毂中心对齐 */
+    .spin{ animation: spin 2.2s linear infinite; }
+    @keyframes spin{ from{ transform:rotate(0deg)} to{ transform:rotate(360deg)} }
+
+    /* 烟花画布覆盖在上层 */
+    canvas#fx{
+      position:absolute; inset:0; pointer-events:none; z-index:5;
+    }
+
+    /* 控制区 */
+    .panel{ display:grid; gap:16px; }
+    .names{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    .slot{
+      display:grid; gap:8px; background:rgba(255,255,255,.03);
+      border:1px solid rgba(255,255,255,.08);
+      padding:12px; border-radius:12px;
+    }
+    .slot label{ font-size:13px; color:var(--muted) }
+    .slot input{
+      background:#0e1426; color:var(--text);
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:10px; padding:12px 14px; outline:none;
+      transition:border-color .2s, transform .12s;
+    }
+    .slot input:focus{ border-color: #8eb9ff; }
+    .slot.shake{ animation:shake .28s linear 2 }
+    @keyframes shake{ 10%{transform:translateX(-2px)} 30%{transform:translateX(3px)} 50%{transform:translateX(-2px)} 70%{transform:translateX(2px)} 90%{transform:translateX(-1px)} 100%{transform:none}}
+
+    .actions{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    button{
+      appearance:none; border:none; cursor:pointer; font-weight:700;
+      padding:14px 18px; border-radius:999px; color:#0c1020; letter-spacing:.3px;
+      box-shadow: 0 8px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.4);
+      transition: transform .06s ease, box-shadow .2s ease, filter .2s ease;
+    }
+    button:active{ transform:translateY(1px) scale(.996) }
+
+    .blue{ background:var(--blue); }
+    .pink{ background:var(--pink); }
+    button:hover{ filter:brightness(1.05) }
+    button.armed{ box-shadow: 0 2px 10px rgba(0,0,0,.24), inset 0 2px 0 rgba(255,255,255,.7); opacity:.95 }
+
+    .notice{ font-size:13px; color:var(--muted) }
+    .toast{
+      position:absolute; left:50%; top:10px; transform:translateX(-50%);
+      background:#0d1428; color:var(--text);
+      border:1px solid rgba(255,255,255,.12); border-radius:999px;
+      padding:8px 14px; opacity:0; pointer-events:none; transition:opacity .25s;
+    }
+    .toast.show{ opacity:1 }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <h1>风车心愿</h1>
+      <p class="sub">两个人分别写上对方的名字，投进各自的投递口，然后<strong>分别按下「蓝色」和「粉色」按钮</strong>——风车才会转起来 ✨，烟花也会更久地在夜空绽放。</p>
+
+      <div class="stage">
+        <!-- 左侧：风车小屋 + 烟花画布 -->
+        <div class="scene" id="scene" aria-label="风车场景">
+          <canvas id="fx"></canvas>
+          <!-- 内联 SVG：小山、房子和风车 -->
+          <svg viewBox="0 0 600 380" role="img" aria-labelledby="title desc">
+            <title id="title">夜色中的风车小屋</title>
+            <desc id="desc">一座马卡龙配色的风车小屋坐落在小山上，夜空下风车会旋转。</desc>
+
+            <!-- 星星 -->
+            <g fill="#9fb3ff" opacity="0.65">
+              <circle cx="60" cy="40" r="1.5"/>
+              <circle cx="160" cy="22" r="1.2"/>
+              <circle cx="300" cy="60" r="1.4"/>
+              <circle cx="520" cy="35" r="1.3"/>
+              <circle cx="440" cy="80" r="1.1"/>
+              <circle cx="90" cy="100" r="1.1"/>
+            </g>
+
+            <!-- 小山 -->
+            <path d="M0 310 Q 150 250 300 300 T 600 310 V380 H0Z" fill="#0d1730"/>
+
+            <!-- 房子主体 -->
+            <rect x="220" y="180" width="160" height="110" rx="8" fill="#182447" stroke="rgba(255,255,255,.15)" />
+            <!-- 门 -->
+            <rect x="290" y="220" width="40" height="70" rx="6" fill="#101a36" stroke="rgba(255,255,255,.12)" />
+            <!-- 窗户 -->
+            <g fill="#93ffd9">
+              <rect x="240" y="205" width="32" height="28" rx="4"/>
+              <rect x="328" y="205" width="32" height="28" rx="4"/>
+            </g>
+            <!-- 屋顶 -->
+            <path d="M220 180 L300 135 L380 180 Z" fill="#20305f" stroke="rgba(255,255,255,.15)"/>
+
+            <!-- 风车塔身 -->
+            <rect x="285" y="120" width="50" height="70" rx="8" fill="#1a254a" stroke="rgba(255,255,255,.15)"/>
+
+            <!-- 轮毂 -->
+            <circle cx="310" cy="140" r="10" fill="#cfe7ff" stroke="#99bffd"/>
+
+            <!-- 叶片（以轮毂为中心旋转） -->
+            <g class="rotor" id="rotor">
+              <g fill="#b8d4ff" opacity="0.95" stroke="#9dbef8">
+                <rect x="304" y="70" width="12" height="60" rx="6"/>
+                <rect x="304" y="150" width="12" height="60" rx="6"/>
+                <rect x="250" y="134" width="60" height="12" rx="6"/>
+                <rect x="320" y="134" width="60" height="12" rx="6"/>
+              </g>
+              <!-- 叶尖点缀 -->
+              <g fill="#f8c2df" opacity=".9">
+                <circle cx="310" cy="70" r="4"/>
+                <circle cx="310" cy="210" r="4"/>
+                <circle cx="250" cy="140" r="4"/>
+                <circle cx="370" cy="140" r="4"/>
+              </g>
+            </g>
+
+          </svg>
+        </div>
+
+        <!-- 右侧：姓名投递口与按钮 -->
+        <div class="panel" aria-label="姓名投递口与按钮">
+          <div class="names">
+            <div class="slot" id="slotA">
+              <label for="nameA"><strong>蓝色</strong> 按钮下的投递口 —— 写下你伙伴的名字</label>
+              <input id="nameA" placeholder="在此输入对方的名字…" maxlength="28" />
+            </div>
+            <div class="slot" id="slotB">
+              <label for="nameB"><strong>粉色</strong> 按钮下的投递口 —— 写下你伙伴的名字</label>
+              <input id="nameB" placeholder="在此输入对方的名字…" maxlength="28" />
+            </div>
+          </div>
+
+          <div class="actions">
+            <button class="blue" id="btnBlue" aria-label="蓝色按钮" aria-pressed="false">蓝色 • 点我</button>
+            <button class="pink" id="btnPink" aria-label="粉色按钮" aria-pressed="false">粉色 • 点我</button>
+          </div>
+          <div class="notice">小提示：两个投递口都要写上名字。<strong>两人分别按下「蓝色」和「粉色」按钮后</strong>，风车才会旋转并放起更久的烟花！ 🎆</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const rotor = document.getElementById('rotor');
+    const toast = document.getElementById('toast');
+    const fx = document.getElementById('fx');
+    const ctx = fx.getContext('2d');
+    const slotA = document.getElementById('slotA');
+    const slotB = document.getElementById('slotB');
+    const nameA = document.getElementById('nameA');
+    const nameB = document.getElementById('nameB');
+    const btnBlue = document.getElementById('btnBlue');
+    const btnPink = document.getElementById('btnPink');
+
+    // 需要两边都按下
+    const pressed = { blue:false, pink:false };
+
+    function showToast(msg, t=1800){
+      toast.textContent = msg; toast.classList.add('show');
+      clearTimeout(showToast._t); showToast._t = setTimeout(()=>toast.classList.remove('show'), t);
+    }
+
+    function validate(){
+      const a = nameA.value.trim();
+      const b = nameB.value.trim();
+      let ok = true;
+      if(!a){ slotA.classList.add('shake'); ok = false; setTimeout(()=>slotA.classList.remove('shake'), 350); }
+      if(!b){ slotB.classList.add('shake'); ok = false; setTimeout(()=>slotB.classList.remove('shake'), 350); }
+      if(!ok) showToast('请把两个名字都写上 ✍️✍️');
+      return ok;
+    }
+
+    function spinRotor(ms=6500){ // 更久一点
+      rotor.classList.add('spin');
+      setTimeout(()=>rotor.classList.remove('spin'), ms);
+    }
+
+    // 画布尺寸
+    let W, H, particles = [], rafId;
+    function resize(){ W = fx.width = fx.offsetWidth; H = fx.height = fx.offsetHeight; }
+    addEventListener('resize', resize, {passive:true}); resize();
+
+    // 姓名叠加文本（居中）
+    let overlayText = null, overlayTTL = 0;
+    function showNames(a,b, ms=8000){
+      overlayText = `${a} ❤ ${b}`; // 名字 + 爱心 + 名字
+      overlayTTL = Math.round(ms/16); // 约 60fps
+    }
+
+    function burst(x, y){
+      const colors = ['#b8d4ff','#f8c2df','#c2ffe6','#ffeea8'];
+      const n = 110 + Math.floor(Math.random()*60); // 更多粒子
+      for(let i=0;i<n;i++){
+        const a = Math.random()*Math.PI*2;
+        const s = 1.2 + Math.random()*3.8; // 轻微放慢速度以延长轨迹
+        particles.push({
+          x, y,
+          vx: Math.cos(a)*s,
+          vy: Math.sin(a)*s,
+          life: 110 + Math.random()*80, // 更长寿命
+          r: 1.2 + Math.random()*2.8,
+          c: colors[Math.floor(Math.random()*colors.length)]
+        });
+      }
+    }
+
+    function animate(){
+      ctx.clearRect(0,0,W,H);
+      // 粒子
+      for(let i=particles.length-1;i>=0;i--){
+        const p = particles[i];
+        p.x += p.vx; p.y += p.vy; p.vy += 0.015; // 更轻的重力，飞更久
+        p.life -= 1;
+        ctx.globalAlpha = Math.max(p.life/140, 0);
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fillStyle = p.c; ctx.fill();
+        if(p.life<=0) particles.splice(i,1);
+      }
+      ctx.globalAlpha = 1;
+
+      // 居中显示名字文本
+      if(overlayTTL>0 && overlayText){
+        ctx.save();
+        const fade = overlayTTL>30 ? 1 : overlayTTL/30; // 最后 30 帧淡出
+        ctx.globalAlpha = fade;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const size = Math.max(28, Math.min(W, H) * 0.12);
+        ctx.font = `700 ${size}px system-ui, -apple-system, Segoe UI, Roboto, 'Noto Sans'`;
+        const grad = ctx.createLinearGradient(W*0.35, H*0.35, W*0.65, H*0.65);
+        grad.addColorStop(0,'#b8d4ff');
+        grad.addColorStop(0.5,'#f8c2df');
+        grad.addColorStop(1,'#c2ffe6');
+        ctx.fillStyle = grad;
+        ctx.lineWidth = size*0.06; ctx.strokeStyle = 'rgba(255,255,255,.25)';
+        ctx.fillText(overlayText, W/2, H*0.5);
+        ctx.strokeText(overlayText, W/2, H*0.5);
+        ctx.restore();
+        overlayTTL--;
+      }
+
+      if(particles.length || overlayTTL>0){
+        rafId = requestAnimationFrame(animate);
+      }
+    }
+
+    function fireworks(a,b){
+      // 中部展示两人的名字 + 爱心
+      showNames(a,b, 9000);
+
+      const cx = W/2, cy = H/2; // 中心
+      // 多轮礼花：围绕中心随机少许偏移
+      const shots = 12; // 更多轮次
+      for(let i=0;i<shots;i++){
+        setTimeout(()=>{
+          const x = cx + (Math.random()*2-1) * (W*0.16);
+          const y = cy + (Math.random()*2-1) * (H*0.14);
+          burst(x,y);
+          if(!rafId) animate();
+        }, i*320);
+      }
+      // 在中心附近做三次强调（左右+正中）
+      setTimeout(()=>{ burst(cx, cy); if(!rafId) animate(); }, 200);
+      setTimeout(()=>{ burst(cx - W*0.08, cy); burst(cx + W*0.08, cy); if(!rafId) animate(); }, 500);
+
+      // 更久后再清场
+      setTimeout(()=>{ cancelAnimationFrame(rafId); rafId=null; particles=[]; overlayTTL=0; overlayText=null; ctx.clearRect(0,0,W,H); }, 12000);
+    }
+
+    function resetButtonsUI(){
+      [btnBlue, btnPink].forEach(btn=>{ btn.classList.remove('armed'); btn.setAttribute('aria-pressed','false'); });
+      btnBlue.textContent = '蓝色 • 点我';
+      btnPink.textContent = '粉色 • 点我';
+    }
+
+    function tryCelebrate(){
+      if(!(pressed.blue && pressed.pink)){
+        const missing = pressed.blue ? '粉色' : (pressed.pink ? '蓝色' : '蓝色和粉色');
+        showToast(`等待 ${missing} 按钮…`);
+        return;
+      }
+      if(!validate()) return;
+      const a = nameA.value.trim();
+      const b = nameB.value.trim();
+      showToast(`${a} ❤ ${b} — 许个愿！`);
+      spinRotor(6500);
+      fireworks(a,b);
+      pressed.blue = pressed.pink = false;
+      resetButtonsUI();
+    }
+
+    function arm(color){
+      pressed[color] = true;
+      const btn = color==='blue' ? btnBlue : btnPink;
+      btn.classList.add('armed');
+      btn.setAttribute('aria-pressed','true');
+      btn.textContent = (color==='blue' ? '蓝色 • 已准备' : '粉色 • 已准备');
+      tryCelebrate();
+    }
+
+    btnBlue.addEventListener('click', ()=>arm('blue'));
+    btnPink.addEventListener('click', ()=>arm('pink'));
+  </script>
+</body>
+</html>
